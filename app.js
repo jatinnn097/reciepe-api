@@ -178,26 +178,29 @@ async function main() {
 
     app.get("/photo/:id", async (req, res) => {
 
-        try {
+    try {
 
-            const recipe = await recipes.findOne({
-                _id: new ObjectId(req.params.id)
-            });
+        const recipe = await recipes.findOne({
+            _id: new ObjectId(req.params.id)
+        });
 
-            if (!recipe || !recipe.photo) {
-                return res.status(404).send("Image Not Found");
-            }
-
-            res.set("Content-Type", recipe.contentType);
-            res.send(recipe.photo);
-
-        } catch (err) {
-
-            res.status(500).send(err.message);
-
+        if (!recipe || !recipe.photo) {
+            return res.status(404).send("Image Not Found");
         }
 
-    });
+        res.set("Content-Type", recipe.contentType);
+
+        // convert MongoDB Binary to Buffer
+        res.send(recipe.photo.buffer);
+
+    } catch (err) {
+
+        console.log(err);
+        res.status(500).send(err.message);
+
+    }
+
+});
 
     app.put("/recipes/:id", upload.single("photo"), async (req, res) => {
 
