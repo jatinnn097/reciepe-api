@@ -38,6 +38,46 @@ async function main() {
 
     const users = db.collection("users");
     const recipes = db.collection("recipes");
+    const reviews = db.collection("reviews");
+
+    function isLoggedIn(req, res, next) {
+
+    if (!req.session.user) {
+
+        return res.status(401).json({
+            success: false,
+            message: "Please Login"
+        });
+
+    }
+
+    next();
+
+}
+
+function isAdmin(req, res, next) {
+
+    if (!req.session.user) {
+
+        return res.status(401).json({
+            success: false,
+            message: "Please Login"
+        });
+
+    }
+
+    if (req.session.user.role !== "admin") {
+
+        return res.status(403).json({
+            success: false,
+            message: "Admin Only"
+        });
+
+    }
+
+    next();
+
+}
 
     app.get("/", (req, res) => {
         res.json({
@@ -45,9 +85,18 @@ async function main() {
         });
     });
 
-    app.post("/signup", async (req, res) => {
+app.post("/signup", async (req, res) => {
+
+    try {
 
         const { name, email, password } = req.body;
+
+        if (!name || !email || !password) {
+            return res.status(400).json({
+                success: false,
+                message: "All fields are required"
+            });
+        }
 
         const existing = await users.findOne({ email });
 
@@ -59,9 +108,13 @@ async function main() {
         }
 
         await users.insertOne({
+
             name,
             email,
-            password
+            password,
+            role: "user",
+            createdAt: new Date()
+
         });
 
         res.json({
@@ -69,9 +122,20 @@ async function main() {
             message: "Signup Successful"
         });
 
-    });
+    } catch (err) {
 
-    app.post("/login", async (req, res) => {
+        res.status(500).json({
+            success: false,
+            message: err.message
+        });
+
+    }
+
+});
+
+app.post("/login", async (req, res) => {
+
+    try {
 
         const { email, password } = req.body;
 
@@ -87,15 +151,33 @@ async function main() {
             });
         }
 
-        req.session.user = user.email;
+        req.session.user = {
+
+            id: user._id,
+            name: user.name,
+            email: user.email,
+            role: user.role
+
+        };
 
         res.json({
+
             success: true,
             message: "Login Successful",
-            user
+            user: req.session.user
+
         });
 
-    });
+    } catch (err) {
+
+        res.status(500).json({
+            success: false,
+            message: err.message
+        });
+
+    }
+
+});
 
     app.get("/logout", (req, res) => {
 
@@ -107,15 +189,63 @@ async function main() {
         });
 
     });
+    app.get("/me", (req, res) => {
+
+    if (!req.session.user) {
+        return res.json(null);
+    }
+
+    res.json(req.session.user);
+
+});
 
     app.get("/recipes", async (req, res) => {
 
+    try {
+
         const data = await recipes.find().toArray();
+
+        for (let recipe of data) {
+
+            const recipeReviews = await reviews.find({
+                recipeId: recipe._id
+            }).toArray();
+
+            recipe.totalReviews = recipeReviews.length;
+
+            if (recipeReviews.length > 0) {
+
+                let total = 0;
+
+                recipeReviews.forEach(r => {
+                    total += Number(r.rating);
+                });
+
+                recipe.averageRating = Number(
+                    (total / recipeReviews.length).toFixed(1)
+                );
+
+            } else {
+
+                recipe.averageRating = 0;
+
+            }
+
+        }
 
         res.json(data);
 
-    });
-        app.post("/recipes", upload.single("photo"), async (req, res) => {
+    } catch (err) {
+
+        res.status(500).json({
+            success: false,
+            message: err.message
+        });
+
+    }
+
+});
+    app.post("/recipes", isAdmin, upload.single("photo"), async (req, res) => {
 
         try {
 
@@ -148,33 +278,173 @@ async function main() {
 
     });
 
-    app.get("/recipes/:id", async (req, res) => {
+  app.get("/recipes/:id", async (req, res) => {
 
-        try {
+    try {
 
-            const recipe = await recipes.findOne({
-                _id: new ObjectId(req.params.id)
-            });
+        const recipe = await recipes.findOne({
+            _id: new ObjectId(req.params.id)
+        });
 
-            if (!recipe) {
-                return res.status(404).json({
-                    success: false,
-                    message: "Recipe Not Found"
-                });
-            }
+        if (!recipe) {
 
-            res.json(recipe);
-
-        } catch (err) {
-
-            res.status(500).json({
+            return res.status(404).json({
                 success: false,
-                message: err.message
+                message: "Recipe Not Found"
             });
 
         }
 
-    });
+        const recipeReviews = await reviews.find({
+            recipeId: recipe._id
+        }).toArray();
+
+        recipe.totalReviews = recipeReviews.length;
+
+        if (recipeReviews.length > 0) {
+
+            let total = 0;
+
+            recipeReviews.forEach(r => {
+                total += Number(r.rating);
+            });
+
+            recipe.averageRating = Number(
+                (total / recipeReviews.length).toFixed(1)
+            );
+
+        } else {
+
+            recipe.averageRating = 0;
+
+        }
+
+        res.json(recipe);
+
+    } catch (err) {
+
+        res.status(500).json({
+            success: false,
+            message: err.message
+        });
+
+    }
+
+});
+    app.post("/recipes/:id/review", isLoggedIn, upload.single("photo"), async (req, res) => {
+
+    try {
+
+        const recipe = await recipes.findOne({
+            _id: new ObjectId(req.params.id)
+        });
+
+        if (!recipe) {
+            return res.status(404).json({
+                success: false,
+                message: "Recipe Not Found"
+            });
+        }
+
+        const review = {
+
+            recipeId: new ObjectId(req.params.id),
+
+            userId: req.session.user.id,
+
+            userName: req.session.user.name,
+
+            rating: Number(req.body.rating),
+
+            comment: req.body.comment,
+
+            photo: req.file ? req.file.buffer : null,
+
+            contentType: req.file ? req.file.mimetype : null,
+
+            createdAt: new Date()
+
+        };
+
+        await reviews.insertOne(review);
+
+        res.json({
+
+            success: true,
+
+            message: "Review Added Successfully"
+
+        });
+
+    } catch (err) {
+
+        res.status(500).json({
+
+            success: false,
+
+            message: err.message
+
+        });
+
+    }
+
+});
+app.get("/recipes/:id/reviews", async (req, res) => {
+
+    try {
+
+        const data = await reviews.find({
+
+            recipeId: new ObjectId(req.params.id)
+
+        }).sort({
+
+            createdAt: -1
+
+        }).toArray();
+
+        res.json(data);
+
+    } catch (err) {
+
+        res.status(500).json({
+
+            success: false,
+
+            message: err.message
+
+        });
+
+    }
+
+});
+app.get("/review-photo/:id", async (req, res) => {
+
+    try {
+
+        const review = await reviews.findOne({
+
+            _id: new ObjectId(req.params.id)
+
+        });
+
+        if (!review || !review.photo) {
+
+            return res.status(404).send("Image Not Found");
+
+        }
+
+        res.set("Content-Type", review.contentType);
+
+        res.send(review.photo.buffer);
+
+    } catch (err) {
+
+        res.status(500).send(err.message);
+
+    }
+
+});
 
     app.get("/photo/:id", async (req, res) => {
 
@@ -202,7 +472,7 @@ async function main() {
 
 });
 
-    app.put("/recipes/:id", upload.single("photo"), async (req, res) => {
+    app.put("/recipes/:id", isAdmin, upload.single("photo"), async (req, res) => {
 
         try {
 
@@ -244,7 +514,7 @@ async function main() {
 
     });
 
-    app.delete("/recipes/:id", async (req, res) => {
+    app.delete("/recipes/:id", isAdmin, async (req, res) => {
 
         try {
 
@@ -267,57 +537,146 @@ async function main() {
         }
 
     });
+    app.delete("/reviews/:id", isAdmin, async (req, res) => {
 
-    app.get("/recipes/search/:name", async (req, res) => {
+    try {
 
-        try {
+        await reviews.deleteOne({
 
-            const data = await recipes.find({
-                name: {
-                    $regex: req.params.name,
-                    $options: "i"
-                }
+            _id: new ObjectId(req.params.id)
+
+        });
+
+        res.json({
+
+            success: true,
+
+            message: "Review Deleted"
+
+        });
+
+    } catch (err) {
+
+        res.status(500).json({
+
+            success: false,
+
+            message: err.message
+
+        });
+
+    }
+
+});
+
+   app.get("/recipes/search/:name", async (req, res) => {
+
+    try {
+
+        const data = await recipes.find({
+
+            name: {
+                $regex: req.params.name,
+                $options: "i"
+            }
+
+        }).toArray();
+
+        for (let recipe of data) {
+
+            const recipeReviews = await reviews.find({
+                recipeId: recipe._id
             }).toArray();
 
-            res.json(data);
+            recipe.totalReviews = recipeReviews.length;
 
-        } catch (err) {
+            if (recipeReviews.length > 0) {
 
-            res.status(500).json({
-                success: false,
-                message: err.message
-            });
+                let total = 0;
+
+                recipeReviews.forEach(r => {
+                    total += Number(r.rating);
+                });
+
+                recipe.averageRating = Number(
+                    (total / recipeReviews.length).toFixed(1)
+                );
+
+            } else {
+
+                recipe.averageRating = 0;
+
+            }
 
         }
 
-    });
+        res.json(data);
 
-    app.get("/recipes/category/:category", async (req, res) => {
+    } catch (err) {
 
-        try {
+        res.status(500).json({
+            success: false,
+            message: err.message
+        });
 
-            const data = await recipes.find({
-                category: req.params.category
+    }
+
+});
+
+app.get("/recipes/category/:category", async (req, res) => {
+
+    try {
+
+        const data = await recipes.find({
+            category: req.params.category
+        }).toArray();
+
+        for (let recipe of data) {
+
+            const recipeReviews = await reviews.find({
+                recipeId: recipe._id
             }).toArray();
 
-            res.json(data);
+            recipe.totalReviews = recipeReviews.length;
 
-        } catch (err) {
+            if (recipeReviews.length > 0) {
 
-            res.status(500).json({
-                success: false,
-                message: err.message
-            });
+                let total = 0;
+
+                recipeReviews.forEach(r => {
+                    total += Number(r.rating);
+                });
+
+                recipe.averageRating = Number(
+                    (total / recipeReviews.length).toFixed(1)
+                );
+
+            } else {
+
+                recipe.averageRating = 0;
+
+            }
 
         }
 
-    });
+        res.json(data);
+
+    } catch (err) {
+
+        res.status(500).json({
+            success: false,
+            message: err.message
+        });
+
+    }
+
+});
 
     app.listen(5000, () => {
         console.log("Server Running on Port 5000");
     });
 
-}
+} 
 
 main().catch(err => {
     console.log(err);
