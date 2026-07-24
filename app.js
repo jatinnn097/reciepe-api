@@ -132,23 +132,29 @@ app.post("/signup", async (req, res) => {
     }
 
 });
-
-app.post("/login", async (req, res) => {
+app.post("/user-login", async (req, res) => {
 
     try {
 
         const { email, password } = req.body;
 
         const user = await users.findOne({
+
             email,
-            password
+            password,
+            role: "user"
+
         });
 
         if (!user) {
+
             return res.status(401).json({
+
                 success: false,
-                message: "Invalid Credentials"
+                message: "Invalid User Credentials"
+
             });
+
         }
 
         req.session.user = {
@@ -156,14 +162,14 @@ app.post("/login", async (req, res) => {
             id: user._id,
             name: user.name,
             email: user.email,
-            role: user.role
+            role: "user"
 
         };
 
         res.json({
 
             success: true,
-            message: "Login Successful",
+            message: "User Login Successful",
             user: req.session.user
 
         });
@@ -171,13 +177,58 @@ app.post("/login", async (req, res) => {
     } catch (err) {
 
         res.status(500).json({
+
             success: false,
             message: err.message
+
         });
 
     }
 
 });
+app.post("/admin-login", (req, res) => {
+
+    const { email, password } = req.body;
+
+    if (
+
+        email !== "admin123@gmail.com" ||
+        password !== "admin"
+
+    ) {
+
+        return res.status(401).json({
+
+            success: false,
+            message: "Invalid Admin Credentials"
+
+        });
+
+    }
+
+    req.session.user = {
+
+        id: "admin",
+
+        name: "Administrator",
+
+        email: "admin123@gmail.com",
+
+        role: "admin"
+
+    };
+
+    res.json({
+
+        success: true,
+        message: "Admin Login Successful",
+        user: req.session.user
+
+    });
+
+});
+
+
 
     app.get("/logout", (req, res) => {
 
